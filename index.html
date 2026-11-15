@@ -396,7 +396,9 @@ input[type=range]::-webkit-slider-thumb:active{transform:scale(1.2);}
 .ex-name-in::placeholder{color:var(--gry2);font-weight:400}
 .ex-del{background:none;border:none;color:var(--red);font-size:18px;cursor:pointer;padding:4px 6px;line-height:1;flex-shrink:0}
 .set-block{margin-bottom:10px}
-.set-row{display:grid;grid-template-columns:24px 1fr 1fr 40px;gap:6px;align-items:center;margin-bottom:4px}
+.set-row{display:grid;grid-template-columns:24px 1fr 1fr 36px 32px;gap:6px;align-items:center;margin-bottom:4px}
+.set-del-btn{width:32px;height:36px;border:none;background:transparent;color:#666;font-size:16px;cursor:pointer;border-radius:8px;display:flex;align-items:center;justify-content:center}
+.set-del-btn:active{color:#FF3B30;background:rgba(255,59,48,.12)}
 .set-note-in{width:100%;padding:8px 10px;background:var(--dark3);border:1px solid var(--bdr2);border-radius:8px;color:var(--txt);font-size:12px;font-family:'Barlow',sans-serif;box-sizing:border-box}
 .set-note-in:focus{outline:none;border-color:var(--grn)}
 .set-note-in::placeholder{color:var(--gry2)}
@@ -2534,7 +2536,7 @@ function renderExerciseBuilder(){
       </div>
       ${prev?`<div class="prev-perf">Last (${prev.date.slice(5)}): ${escHtml(prev.sets)}</div>`:''}
       <div class="set-hdr-row">
-        <div></div><div class="set-hdr-lbl">Reps</div><div class="set-hdr-lbl">Weight (kg)</div><div class="set-hdr-lbl">Done</div>
+        <div></div><div class="set-hdr-lbl">Reps</div><div class="set-hdr-lbl">Weight (kg)</div><div class="set-hdr-lbl">Done</div><div></div>
       </div>
       ${(ex.sets||[]).map((s,si)=>`
         <div class="set-block">
@@ -2543,6 +2545,7 @@ function renderExerciseBuilder(){
             <input class="set-in" type="number" inputmode="numeric" placeholder="${s.hint?('target '+escAttr(s.hint)):'reps'}" value="${s.reps!==''&&s.reps!=null?s.reps:''}" oninput="updateSet(${ei},${si},'reps',this.value)" aria-label="Reps set ${si+1}">
             <input class="set-in" type="text" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*" placeholder="kg" value="${s.weight!==''&&s.weight!=null?s.weight:''}" oninput="updateSet(${ei},${si},'weight',this.value)" aria-label="Weight set ${si+1}">
             <button type="button" class="set-done-btn${s.done?' on':''}" onclick="toggleSetDone(${ei},${si})" title="${s.done?'Saved — tap to undo':'Tap ✓ to save this set'}" aria-label="Mark set done">${s.done?'✓':'○'}</button>
+            <button type="button" class="set-del-btn" onclick="removeSet(${ei},${si})" title="Delete set" aria-label="Delete set">✕</button>
           </div>
           <input class="set-note-in" type="text" placeholder="Note (e.g. 5 alone, 4 assisted)" value="${escAttr(s.note||'')}" oninput="updateSet(${ei},${si},'note',this.value)" aria-label="Note set ${si+1}">
         </div>`).join('')}
@@ -2586,7 +2589,17 @@ function updateExName(ei,v){
 }
 function updateSet(ei,si,field,v){const ex=wktBuilder.exercises[ei];if(!ex||!ex.sets[si])return;ex.sets[si][field]=v;}
 function addSet(ei){const ex=wktBuilder.exercises[ei];if(!ex)return;if(!ex.sets)ex.sets=[];const last=ex.sets[ex.sets.length-1];ex.sets.push(newSet(last?{reps:last.reps,weight:last.weight,note:''}:null));renderExerciseBuilder();}
-function removeSet(ei,si){const ex=wktBuilder.exercises[ei];if(!ex)return;ex.sets.splice(si,1);if(!ex.sets.length)ex.sets.push({reps:'',weight:'',done:false});renderExerciseBuilder();}
+function removeSet(ei,si){
+  const ex=wktBuilder.exercises[ei];
+  if(!ex||!ex.sets)return;
+  ex.sets.splice(si,1);
+  if(!ex.sets.length) ex.sets.push(typeof newSet==='function'?newSet():{reps:'',weight:'',done:false,note:''});
+  renderExerciseBuilder();
+  // Keep saved session in sync when editing an existing log
+  if(wktBuilder&&wktBuilder.id){
+    try{ saveWorkoutProgress(true); }catch(e){}
+  }
+}
 
 function toggleSetDone(ei, si){
   const ex = wktBuilder.exercises[ei];
