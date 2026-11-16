@@ -961,8 +961,8 @@ input[type=range]::-webkit-slider-thumb:active{transform:scale(1.2);}
 
     <!-- Mode: program (default) | on the go -->
     <div style="display:flex;gap:8px;margin-bottom:14px">
-      <button type="button" id="trainModeProg" class="approve-btn" style="flex:1;padding:12px 10px;font-size:13px;font-weight:800;background:var(--grn);color:#000;border:none" onclick="setTrainMode('program')">📋 Assigned program</button>
-      <button type="button" id="trainModeGo" class="approve-btn" style="flex:1;padding:12px 10px;font-size:13px;font-weight:800;background:transparent;color:var(--txt);border:1px solid var(--bdr2)" onclick="setTrainMode('ongo')">⚡ On the go</button>
+      <button type="button" id="trainModeProg" class="approve-btn" style="flex:1;padding:12px 10px;font-size:13px;font-weight:800;background:var(--grn);color:#000;border:none" onclick="setTrainMode('program', true)">📋 Assigned program</button>
+      <button type="button" id="trainModeGo" class="approve-btn" style="flex:1;padding:12px 10px;font-size:13px;font-weight:800;background:transparent;color:var(--txt);border:1px solid var(--bdr2)" onclick="setTrainMode('ongo', true)">⚡ On the go</button>
     </div>
 
     <div class="wkt-stats-row" id="wktStatsRow" style="display:none"></div>
@@ -1310,7 +1310,19 @@ function onDataUpdate(){
   if(activeScr.id==='scr-admin') renderAdmin();
   if(activeScr.id==='scr-dashboard') renderDash();
   if(activeScr.id==='scr-history') renderHistory();
-  if(activeScr.id==='scr-workouts'){try{ if(typeof trainMode==='undefined'||!trainMode) trainMode='program'; setTrainMode(trainMode||'program'); }catch(e){renderProgramScreen();renderWorkoutsScreen();}}
+  if(activeScr.id==='scr-workouts'){
+    try{
+      const card = document.getElementById('wktLoggerCard');
+      const loggerOpen = !!(card && card.style.display !== 'none' && getComputedStyle(card).display !== 'none');
+      if(loggerOpen){
+        // Set tick auto-save fires listeners — keep the session open
+        try{ renderWorkoutsScreen(); }catch(e){}
+      } else {
+        if(typeof trainMode==='undefined'||!trainMode) trainMode='program';
+        setTrainMode(trainMode||'program', false);
+      }
+    }catch(e){try{renderProgramScreen();renderWorkoutsScreen();}catch(e2){}}
+  }
   if(activeScr.id==='scr-photos') renderPhotos();
 }
 
@@ -2387,7 +2399,7 @@ function openWorkoutLogger(opts){
 
 let trainMode = 'program'; // 'program' | 'ongo'
 
-function setTrainMode(mode){
+function setTrainMode(mode, fromUser){
   trainMode = (mode === 'ongo') ? 'ongo' : 'program';
   const progPanel = document.getElementById('trainProgramPanel');
   const ongoPanel = document.getElementById('trainOnGoPanel');
@@ -2407,7 +2419,8 @@ function setTrainMode(mode){
     btnG.style.border = trainMode === 'ongo' ? 'none' : '1px solid var(--bdr2)';
   }
   if(sub) sub.textContent = trainMode === 'ongo' ? 'Log any exercise · not only the program' : 'Your assigned program';
-  if(trainMode === 'program'){
+  // Only close logger when the user taps the mode switch — never on auto data refresh
+  if(fromUser && trainMode === 'program'){
     try{ closeWorkoutLogger(); }catch(e){}
   }
   try{ renderProgramScreen(); }catch(e){}
@@ -2665,8 +2678,8 @@ async function saveWorkoutProgress(quiet){
     if(idx>=0) list[idx]=entry; else list.push(entry);
     await ref.set({entries:list});
     CACHE.workouts[u.email]=list;
-    if(quiet) toast('✓ Set saved','g');
-    else toast('Progress saved','g');
+    if(!quiet) toast('Progress saved','g');
+    // quiet set-ticks: no toast spam
   }catch(e){
     console.error(e);
     if(!CACHE.workouts) CACHE.workouts={};
