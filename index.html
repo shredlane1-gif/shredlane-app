@@ -1312,11 +1312,12 @@ function onDataUpdate(){
   if(activeScr.id==='scr-history') renderHistory();
   if(activeScr.id==='scr-workouts'){
     try{
-      const card = document.getElementById('wktLoggerCard');
-      const loggerOpen = !!(card && card.style.display !== 'none' && getComputedStyle(card).display !== 'none');
-      if(loggerOpen){
-        // Set tick auto-save fires listeners — keep the session open
+      const keep = (typeof sessionInProgress==='function' && sessionInProgress())
+        || (typeof isLoggerOpen==='function' && isLoggerOpen());
+      if(keep){
+        // Auto-save from set ticks must never collapse the logger
         try{ renderWorkoutsScreen(); }catch(e){}
+        try{ showWorkoutLogger(true); }catch(e){}
       } else {
         if(typeof trainMode==='undefined'||!trainMode) trainMode='program';
         setTrainMode(trainMode||'program', false);
@@ -1621,13 +1622,17 @@ function goTab(name,btn){
   if(name==='workouts'){
     renderProgramScreen();
     renderWorkoutsScreen();
-    // Always load next session logger — no choosing a day
     if(pendingWorkoutPrefill){
       openWorkoutLogger();
-    } else if(!(wktBuilder && wktBuilder.id)){
-      if(!openNextTrainSession()){
-        // No program: leave logger closed (or custom empty)
-        try{ closeWorkoutLogger(); }catch(e){}
+    } else if(typeof sessionInProgress==='function' && sessionInProgress()){
+      // Keep current logger — do not auto-open next or close
+      try{ showWorkoutLogger(true); }catch(e){}
+    } else if(wktBuilder && wktBuilder.id){
+      try{ showWorkoutLogger(true); }catch(e){}
+    } else {
+      // Prefer resume today's session, else open next program day — never force-close
+      if(!resumeTodaySession()){
+        try{ openNextTrainSession(); }catch(e){}
       }
     }
   }
@@ -2376,6 +2381,32 @@ function showWorkoutLogger(show){
   if(show){ try{ requestScreenWakeLock(); }catch(e){} }
   else { try{ releaseScreenWakeLock(); }catch(e){} }
 }
+function isLoggerOpen(){
+  const card=document.getElementById('wktLoggerCard');
+  if(!card) return false;
+  if(card.style.display && card.style.display!=='none') return true;
+  try{ return getComputedStyle(card).display!=='none'; }catch(e){ return !!wktLoggerOpen; }
+}
+/** True when user is mid-session (logger open or builder has real work) */
+function sessionInProgress(){
+  if(isLoggerOpen()) return true;
+  if(!wktBuilder) return false;
+  if(wktBuilder.id) return true;
+  const exs=wktBuilder.exercises||[];
+  return exs.some(ex=>{
+    if((ex.name||'').trim()) return true;
+    return (ex.sets||[]).some(s=> (s.reps!==''&&s.reps!=null) || (s.weight!==''&&s.weight!=null) || s.done);
+  });
+}
+/** Resume today's most recent saved session (continue logging) */
+function resumeTodaySession(){
+  if(VIEWUSER) return false;
+  const list=(typeof myWorkouts==='function'?myWorkouts():[]).slice()
+    .filter(w=>w && w.date===today())
+    .sort((a,b)=>String(b.id).localeCompare(String(a.id)));
+  if(!list.length) return false;
+  try{ editWorkout(list[0].id); return true; }catch(e){ return false; }
+}
 
 function closeWorkoutLogger(){
   pendingWorkoutPrefill=null;
@@ -2419,8 +2450,19 @@ function setTrainMode(mode, fromUser){
     btnG.style.border = trainMode === 'ongo' ? 'none' : '1px solid var(--bdr2)';
   }
   if(sub) sub.textContent = trainMode === 'ongo' ? 'Log any exercise · not only the program' : 'Your assigned program';
-  // Only close logger when the user taps the mode switch — never on auto data refresh
+  // Only close logger when user switches mode; ask if mid-session
   if(fromUser && trainMode === 'program'){
+    if(typeof sessionInProgress==='function' && sessionInProgress()){
+      if(!confirm('Leave this session? You can reopen it with Edit / Continue on Train.')){
+        // revert UI to ongo if they cancel
+        trainMode = 'ongo';
+        if(progPanel) progPanel.style.display = 'none';
+        if(ongoPanel) ongoPanel.style.display = '';
+        if(btnP){ btnP.style.background='transparent'; btnP.style.color='var(--txt)'; btnP.style.border='1px solid var(--bdr2)'; }
+        if(btnG){ btnG.style.background='var(--grn)'; btnG.style.color='#000'; btnG.style.border='none'; }
+        return;
+      }
+    }
     try{ closeWorkoutLogger(); }catch(e){}
   }
   try{ renderProgramScreen(); }catch(e){}
@@ -2933,7 +2975,8 @@ async function saveWorkout(){
     }
     closeWorkoutLogger();
     try{ if(!isUpdate) showMuscleMapModal(entry); }catch(e){}
-    try{ goTab('dashboard', document.getElementById('tbDashboard')); }catch(e){ renderWorkoutsScreen(); }
+    // Stay on Train so Edit / Continue is visible
+    try{ renderProgramScreen(); renderWorkoutsScreen(); }catch(e){}
   }catch(e){
     console.error(e);
     if(!CACHE.workouts)CACHE.workouts={};
@@ -2953,16 +2996,27 @@ async function saveWorkout(){
 
 function editWorkout(id){
   const w=myWorkouts().find(x=>x.id===id);
-  if(!w)return;
-  wktBuilder={id:w.id,date:w.date,title:w.title||'',programId:w.programId||null,programDayId:w.programDayId||null,exercises:w.exercises.map(ex=>({name:ex.name,sets:(ex.sets||[]).map(s=>({reps:s.reps??'',weight:s.weight??'',done:!!s.done,note:s.note||''}))}))};
+  if(!w){ toast('Session not found','a'); return; }
+  if(VIEWUSER){ toast('Coach view is read-only','a'); return; }
+  trainMode = w.programId ? 'program' : 'ongo';
+  try{
+    const progPanel=document.getElementById('trainProgramPanel');
+    const ongoPanel=document.getElementById('trainOnGoPanel');
+    if(progPanel) progPanel.style.display = trainMode==='program'?'':'none';
+    if(ongoPanel) ongoPanel.style.display = trainMode==='ongo'?'':'none';
+  }catch(e){}
+  wktBuilder={id:w.id,date:w.date,title:w.title||'',programId:w.programId||null,programDayId:w.programDayId||null,exercises:(w.exercises||[]).map(ex=>({name:ex.name,sets:(ex.sets||[]).map(s=>({reps:s.reps??'',weight:s.weight??'',done:!!s.done,note:s.note||'',hint:s.hint||''}))}))};
   showWorkoutLogger(true);
-  document.getElementById('wktTitleIn').value=w.title||'';
-  document.getElementById('wktDateIn').value=w.date;
-  document.getElementById('saveWktBtn').textContent='💾 Update Workout';
-  document.getElementById('cancelEditWrap').innerHTML='<button class="cal-toggle-btn" onclick="closeWorkoutLogger()">✕ Cancel edit</button>';
-  renderExerciseBuilder();
+  initWorkoutForm();
+  const saveBtn=document.getElementById('saveWktBtn');
+  if(saveBtn) saveBtn.textContent='✓ Finish session';
+  const cancel=document.getElementById('cancelEditWrap');
+  if(cancel) cancel.innerHTML='<button class="cal-toggle-btn" onclick="if(confirm(\'Close logger? Use Edit to continue later.\'))closeWorkoutLogger()">✕ Close logger</button>';
+  const lbl=document.getElementById('wktLoggerLbl');
+  if(lbl) lbl.textContent='Continue session · edit freely';
   const card=document.getElementById('wktLoggerCard');
-  if(card)card.scrollIntoView({behavior:'smooth',block:'start'});
+  if(card) card.scrollIntoView({behavior:'smooth',block:'start'});
+  try{ renderWorkoutsScreen(); }catch(e){}
 }
 
 async function deleteWorkout(id){
@@ -2994,6 +3048,38 @@ function renderWorkoutsScreen(){
     else vb.style.display='none';
   }
   const list=[...myWorkouts()].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+
+  // Sticky continue / edit for today's session
+  let cont=document.getElementById('wktContinueBar');
+  if(!cont){
+    cont=document.createElement('div');
+    cont.id='wktContinueBar';
+    const host=document.getElementById('scr-workouts');
+    const tip=document.getElementById('wktLoggerCard');
+    if(host && tip) host.insertBefore(cont, tip);
+    else if(host) host.appendChild(cont);
+  }
+  if(cont && !VIEWUSER){
+    const todayList=list.filter(w=>w && w.date===today());
+    const latest=todayList[0];
+    const open=typeof isLoggerOpen==='function' && isLoggerOpen();
+    if(latest && !open){
+      const nEx=(latest.exercises||[]).length;
+      const nSets=(latest.exercises||[]).reduce((s,ex)=>s+((ex.sets||[]).length),0);
+      cont.style.display='block';
+      cont.innerHTML=`<div class="card" style="margin:0 0 12px;padding:14px 16px;border-color:rgba(255,214,0,.45);background:rgba(255,214,0,.08)">
+        <div style="font-size:13px;font-weight:800;color:var(--grn);margin-bottom:4px">Continue session</div>
+        <div style="font-size:12px;color:var(--gry);margin-bottom:10px">${escHtml(latest.title||'Today')} · ${nEx} lifts · ${nSets} sets — logger closed; pick up where you left off.</div>
+        <button type="button" class="save-btn" style="margin:0;width:100%;padding:12px" onclick="editWorkout('${latest.id}')">✏️ Edit / continue logging</button>
+      </div>`;
+    } else if(open && wktBuilder && wktBuilder.id){
+      cont.style.display='block';
+      cont.innerHTML=`<div style="font-size:12px;color:var(--gry);margin:0 0 10px;padding:8px 12px;border-radius:8px;border:1px solid var(--bdr);background:#0a0a0a">Session open — tick sets as you go. Only <strong style="color:var(--grn)">Finish session</strong> ends it.</div>`;
+    } else {
+      cont.style.display='none';
+      cont.innerHTML='';
+    }
+  } else if(cont){ cont.style.display='none'; }
 
   // Slim Train: hide stats / PRs / charts (history stays below)
   const stEl=document.getElementById('wktStatsRow');
@@ -3421,15 +3507,16 @@ function startWorkoutFromProgramDay(programId,dayId, opts){
 /** Open logger for the next program session — no day picking */
 function openNextTrainSession(){
   if(!CU) return false;
-  // pending no longer blocks
   const u = VIEWUSER||CU;
+  // Never replace an open / in-progress logger
+  if(typeof sessionInProgress==='function' && sessionInProgress()) return false;
+  if(typeof isLoggerOpen==='function' && isLoggerOpen()) return false;
+  if(wktBuilder && wktBuilder.id) return false;
   const st = myAssignedProgramState();
   if(st.state!=='ready' || !st.prog) return false;
   const next = nextProgramSession(u, typeof myWorkouts==='function'?myWorkouts():[]);
   const day = next && next.day ? next.day : ((st.prog.days||[])[0]||null);
   if(!day || !day.id) return false;
-  // Don't wipe an in-progress edit of an existing saved workout
-  if(wktBuilder && wktBuilder.id) return false;
   startWorkoutFromProgramDay(st.prog.id, day.id, {stay:true});
   return true;
 }
