@@ -392,6 +392,18 @@ input[type=range]::-webkit-slider-thumb:active{transform:scale(1.2);}
 .ex-card{background:var(--dark2);border:1px solid var(--bdr2);border-radius:12px;padding:12px;margin-bottom:10px}
 .ex-hdr{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .ex-name-in{flex:1;padding:10px 12px;background:var(--dark3);border:1.5px solid var(--bdr2);border-radius:8px;font-family:'Barlow',sans-serif;font-size:14px;font-weight:600;color:var(--wht)}
+
+.ex-name-wrap{position:relative;flex:1;min-width:0}
+.ex-suggest{position:absolute;left:0;right:0;top:100%;z-index:40;background:#111;border:1px solid rgba(255,214,0,.35);border-radius:10px;margin-top:4px;max-height:220px;overflow-y:auto;box-shadow:0 12px 28px rgba(0,0,0,.55)}
+.ex-suggest button{display:block;width:100%;text-align:left;padding:10px 12px;border:none;background:transparent;color:var(--wht);font-family:'Barlow',sans-serif;font-size:13px;font-weight:600;cursor:pointer;border-bottom:1px solid #1a1a1a}
+.ex-suggest button:last-child{border-bottom:none}
+.ex-suggest button:active,.ex-suggest button:hover{background:rgba(255,214,0,.12);color:var(--grn)}
+.ss-wrap{border:1px solid rgba(255,214,0,.35);border-radius:14px;padding:10px;margin-bottom:12px;background:rgba(255,214,0,.04)}
+.ss-badge{display:inline-block;font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#000;background:var(--grn);padding:3px 8px;border-radius:6px;margin-bottom:8px}
+.ss-link{font-size:11px;color:var(--gry);text-align:center;padding:4px 0 8px;font-weight:700}
+.ex-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ex-actions button{flex:1;min-width:120px;padding:8px;font-size:11px;font-weight:700;border-radius:8px;cursor:pointer;border:1px solid var(--bdr2);background:var(--dark3);color:var(--txt)}
+
 .ex-name-in:focus{outline:none;border-color:var(--grn)}
 .ex-name-in::placeholder{color:var(--gry2);font-weight:400}
 .ex-del{background:none;border:none;color:var(--red);font-size:18px;cursor:pointer;padding:4px 6px;line-height:1;flex-shrink:0}
@@ -995,7 +1007,10 @@ input[type=range]::-webkit-slider-thumb:active{transform:scale(1.2);}
         <input class="dp-native" id="wktDateIn" type="date" style="width:150px;margin-top:0" onchange="onWktDateChange()" aria-label="Workout date">
       </div>
       <div id="exList"></div>
-      <button class="add-ex-btn" onclick="addExercise()">＋ Add / swap exercise</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+      <button class="add-ex-btn" style="flex:1;margin:0" onclick="addExercise()">＋ Add exercise</button>
+      <button class="add-ex-btn" style="flex:1;margin:0;border-color:rgba(255,214,0,.5)" onclick="addSuperset()">⇄ Add superset</button>
+    </div>
       <button class="save-btn" id="saveWktBtn" onclick="saveWorkout()">✓ Finish session</button>
       <div style="text-align:center;margin-top:8px" id="cancelEditWrap"></div>
     </div>
@@ -2372,7 +2387,7 @@ let pendingWorkoutPrefill=null;
 let wktLoggerOpen=false;
 
 function newSet(copy){return{reps:(copy&&copy.reps!=null)?copy.reps:'',weight:(copy&&copy.weight!=null)?copy.weight:'',done:false,note:(copy&&copy.note)||''}}
-function newExercise(n){n=Math.max(1,parseInt(n,10)||1);const sets=[];for(let i=0;i<n;i++)sets.push(newSet());return{name:'',sets}}
+function newExercise(n){n=Math.max(1,parseInt(n,10)||1);const sets=[];for(let i=0;i<n;i++)sets.push(newSet());return{name:'',sets,supersetId:null}}
 
 function showWorkoutLogger(show){
   const card=document.getElementById('wktLoggerCard');
@@ -2574,19 +2589,21 @@ function lastPerfForExercise(name){
   return null;
 }
 
-function renderExerciseBuilder(){
-  const el=document.getElementById('exList');
-  if(!el)return;
-  if(!wktBuilder.exercises.length){
-    el.innerHTML='<div style="font-size:12px;color:var(--gry);padding:8px 0 12px">No exercises yet — add one below</div>';
-    return;
-  }
-  el.innerHTML=wktBuilder.exercises.map((ex,ei)=>{
-    const prev=lastPerfForExercise(ex.name);
-    return `
-    <div class="ex-card">
+function renderExCard(ex, ei, opts){
+  opts=opts||{};
+  const prev=lastPerfForExercise(ex.name);
+  const ss=ex.supersetId;
+  return `
+    <div class="ex-card" style="${opts.inSuperset?'margin-bottom:8px;border-color:rgba(255,214,0,.25)':''}">
       <div class="ex-hdr">
-        <input class="ex-name-in" placeholder="Exercise name (e.g. Bench Press)" value="${escAttr(ex.name)}" oninput="updateExName(${ei},this.value)" onchange="renderExerciseBuilder()" aria-label="Exercise name">
+        <div class="ex-name-wrap">
+          <input class="ex-name-in" placeholder="Start typing exercise…" value="${escAttr(ex.name)}"
+            oninput="updateExName(${ei},this.value);showExSuggestions(${ei},this.value)"
+            onfocus="showExSuggestions(${ei},this.value)"
+            onblur="hideExSuggestions(${ei})"
+            autocomplete="off" aria-label="Exercise name" aria-autocomplete="list">
+          <div class="ex-suggest" id="exSuggest-${ei}" style="display:none"></div>
+        </div>
         <button class="ex-del" onclick="removeExercise(${ei})" title="Remove exercise" aria-label="Remove exercise">✕</button>
       </div>
       ${prev?`<div class="prev-perf">Last (${prev.date.slice(5)}): ${escHtml(prev.sets)}</div>`:''}
@@ -2605,8 +2622,39 @@ function renderExerciseBuilder(){
           <input class="set-note-in" type="text" placeholder="Note (e.g. 5 alone, 4 assisted)" value="${escAttr(s.note||'')}" oninput="updateSet(${ei},${si},'note',this.value)" aria-label="Note set ${si+1}">
         </div>`).join('')}
       <button type="button" class="add-set-btn" onclick="addSet(${ei})">＋ Add set</button>
+      ${opts.hideLink?'':`<div class="ex-actions">
+        ${ss?`<button type="button" onclick="unlinkSuperset(${ei})">Unlink superset</button>`
+           :`<button type="button" onclick="linkSuperset(${ei})">⇄ Superset with next</button>`}
+      </div>`}
     </div>`;
-  }).join('');
+}
+function renderExerciseBuilder(){
+  const el=document.getElementById('exList');
+  if(!el)return;
+  if(!wktBuilder.exercises.length){
+    el.innerHTML='<div style="font-size:12px;color:var(--gry);padding:8px 0 12px">No exercises yet — add one or a superset below</div>';
+    return;
+  }
+  const exs=wktBuilder.exercises;
+  let html='';
+  let i=0;
+  while(i<exs.length){
+    const ex=exs[i];
+    const sid=ex.supersetId;
+    if(sid && i+1<exs.length && exs[i+1].supersetId===sid){
+      html+=`<div class="ss-wrap">
+        <div class="ss-badge">Superset</div>
+        ${renderExCard(ex,i,{inSuperset:true,hideLink:false})}
+        <div class="ss-link">↓ rest, then ↓</div>
+        ${renderExCard(exs[i+1],i+1,{inSuperset:true,hideLink:true})}
+      </div>`;
+      i+=2;
+    } else {
+      html+=renderExCard(ex,i,{});
+      i+=1;
+    }
+  }
+  el.innerHTML=html;
 }
 
 function escAttr(v){return (v==null?'':String(v)).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
@@ -2630,15 +2678,19 @@ function lastPerformanceForExercise(exName){
 function updateExName(ei,v){
   if(!wktBuilder.exercises[ei]) return;
   wktBuilder.exercises[ei].name=v;
-  // Auto-fill previous session sets when name is typed and sets are still empty
+  // Prefill only on exact catalog match (suggestion pick handles most cases)
   const ex = wktBuilder.exercises[ei];
   const empty = !(ex.sets||[]).some(s=> (s.reps!==''&&s.reps!=null) || (s.weight!==''&&s.weight!=null));
   if(empty && v && v.trim().length>=3){
-    const prev = lastPerformanceForExercise(v);
-    if(prev && prev.length){
-      ex.sets = prev.map(s=>({reps:s.reps, weight:s.weight, done:false, note:''}));
-      try{ renderExerciseBuilder(); }catch(e){}
-      toast('Pre-filled last session for '+v.trim(),'g');
+    const cat=getExerciseCatalog();
+    const exact=cat.find(n=>normalizeExName(n)===normalizeExName(v));
+    if(exact){
+      const prev = lastPerformanceForExercise(exact);
+      if(prev && prev.length){
+        ex.name=exact;
+        ex.sets = prev.map(s=>({reps:s.reps, weight:s.weight, done:false, note:''}));
+        try{ renderExerciseBuilder(); }catch(e){}
+      }
     }
   }
 }
@@ -2692,6 +2744,7 @@ async function saveWorkoutProgress(quiet){
   // Keep sets that have reps/weight OR are marked done; drop pure empty unfinished rows at end only when final save
   const exercises = wktBuilder.exercises.map((ex,i)=>({
     name: (ex.name||'').trim()||('Exercise '+(i+1)),
+    supersetId: ex.supersetId||null,
     sets: (ex.sets||[]).map(s=>({
       reps: (s.reps===''||s.reps==null)?null:parseInt(s.reps,10),
       weight: (s.weight===''||s.weight==null)?null:(isNaN(parseDec(s.weight))?null:parseDec(s.weight)),
@@ -2737,6 +2790,116 @@ async function saveWorkoutProgress(quiet){
 // ── Personal records (weight + reps / estimated 1RM) ──
 function normalizeExName(n){
   return String(n||'').trim().toLowerCase().replace(/\s+/g,' ');
+}
+/** Unique exercise names from your history + programs (canonical spelling) */
+function getExerciseCatalog(){
+  const map={};
+  function add(name){
+    const t=String(name||'').trim();
+    if(!t || t.length<2) return;
+    const k=normalizeExName(t);
+    if(!k) return;
+    if(!map[k]) map[k]=t;
+  }
+  try{
+    (typeof myWorkouts==='function'?myWorkouts():[]).forEach(w=>{
+      (w.exercises||[]).forEach(ex=>add(ex.name));
+    });
+  }catch(e){}
+  try{
+    Object.values(CACHE.programs||{}).forEach(p=>{
+      (p.days||[]).forEach(d=>{(d.exercises||[]).forEach(ex=>add(ex.name));});
+    });
+  }catch(e){}
+  // Current session names too
+  try{
+    (wktBuilder&&wktBuilder.exercises||[]).forEach(ex=>add(ex.name));
+  }catch(e){}
+  return Object.values(map).sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'}));
+}
+function suggestExercises(q){
+  const query=normalizeExName(q);
+  if(!query) return [];
+  const cat=getExerciseCatalog();
+  const starts=[], contains=[];
+  cat.forEach(name=>{
+    const k=normalizeExName(name);
+    if(k===query) return;
+    if(k.startsWith(query)) starts.push(name);
+    else if(k.indexOf(query)>=0) contains.push(name);
+  });
+  return starts.concat(contains).slice(0,8);
+}
+function showExSuggestions(ei, q){
+  const box=document.getElementById('exSuggest-'+ei);
+  if(!box) return;
+  const list=suggestExercises(q);
+  if(!list.length){ box.style.display='none'; box.innerHTML=''; return; }
+  box.style.display='block';
+  box.innerHTML=list.map((n,idx)=>`<button type="button" data-ei="${ei}" data-name="${escAttr(n)}" onmousedown="event.preventDefault();pickExerciseSuggestion(Number(this.dataset.ei), this.dataset.name)">${escHtml(n)}</button>`).join('');
+}
+function hideExSuggestions(ei){
+  setTimeout(function(){
+    const box=document.getElementById('exSuggest-'+ei);
+    if(box){ box.style.display='none'; }
+  }, 180);
+}
+function pickExerciseSuggestion(ei, name){
+  if(!wktBuilder.exercises[ei]) return;
+  wktBuilder.exercises[ei].name=name;
+  const empty=!(wktBuilder.exercises[ei].sets||[]).some(s=>(s.reps!==''&&s.reps!=null)||(s.weight!==''&&s.weight!=null));
+  if(empty && name && name.trim().length>=2){
+    const prev=lastPerformanceForExercise(name);
+    if(prev&&prev.length){
+      wktBuilder.exercises[ei].sets=prev.map(s=>({reps:s.reps,weight:s.weight,done:false,note:''}));
+      toast('Using “'+name+'” · pre-filled last session','g');
+    } else {
+      toast('Using “'+name+'”','g');
+    }
+  }
+  renderExerciseBuilder();
+  try{
+    const inp=document.querySelectorAll('#exList .ex-name-in')[ei];
+    if(inp) inp.focus();
+  }catch(e){}
+}
+function addSuperset(){
+  const sid='ss'+Date.now();
+  const a=newExercise(); a.supersetId=sid;
+  const b=newExercise(); b.supersetId=sid;
+  wktBuilder.exercises.push(a,b);
+  renderExerciseBuilder();
+  toast('Superset added — name both lifts','g');
+}
+function linkSuperset(ei){
+  const a=wktBuilder.exercises[ei];
+  const b=wktBuilder.exercises[ei+1];
+  if(!a){ return; }
+  if(!b){
+    const sid=a.supersetId||('ss'+Date.now());
+    a.supersetId=sid;
+    const n=newExercise(); n.supersetId=sid;
+    wktBuilder.exercises.splice(ei+1,0,n);
+    renderExerciseBuilder();
+    toast('Paired as superset','g');
+    return;
+  }
+  if(b.supersetId && a.supersetId && b.supersetId!==a.supersetId){
+    toast('Next exercise is already in another superset','a');
+    return;
+  }
+  const sid=a.supersetId||b.supersetId||('ss'+Date.now());
+  a.supersetId=sid; b.supersetId=sid;
+  renderExerciseBuilder();
+  toast('Linked as superset','g');
+}
+function unlinkSuperset(ei){
+  const ex=wktBuilder.exercises[ei];
+  if(!ex||!ex.supersetId) return;
+  const sid=ex.supersetId;
+  (wktBuilder.exercises||[]).forEach(e=>{ if(e.supersetId===sid) e.supersetId=null; });
+  renderExerciseBuilder();
+  toast('Superset unlinked','a');
 }
 // Epley estimated 1RM — rewards heavier weight and more reps
 function est1RM(weight, reps){
@@ -2914,6 +3077,7 @@ async function saveWorkout(){
   if(autoTicked){ try{ renderExerciseBuilder(); }catch(e){} }
   const exercises=wktBuilder.exercises.map((ex,i)=>({
     name:(ex.name||'').trim()||('Exercise '+(i+1)),
+    supersetId:ex.supersetId||null,
     sets:(ex.sets||[]).map(s=>({
       reps:(s.reps===''||s.reps==null)?null:parseInt(s.reps,10),
       weight:(s.weight===''||s.weight==null)?null:(isNaN(parseDec(s.weight))?null:parseDec(s.weight)),
@@ -3005,7 +3169,7 @@ function editWorkout(id){
     if(progPanel) progPanel.style.display = trainMode==='program'?'':'none';
     if(ongoPanel) ongoPanel.style.display = trainMode==='ongo'?'':'none';
   }catch(e){}
-  wktBuilder={id:w.id,date:w.date,title:w.title||'',programId:w.programId||null,programDayId:w.programDayId||null,exercises:(w.exercises||[]).map(ex=>({name:ex.name,sets:(ex.sets||[]).map(s=>({reps:s.reps??'',weight:s.weight??'',done:!!s.done,note:s.note||'',hint:s.hint||''}))}))};
+  wktBuilder={id:w.id,date:w.date,title:w.title||'',programId:w.programId||null,programDayId:w.programDayId||null,exercises:(w.exercises||[]).map(ex=>({name:ex.name,supersetId:ex.supersetId||null,sets:(ex.sets||[]).map(s=>({reps:s.reps??'',weight:s.weight??'',done:!!s.done,note:s.note||'',hint:s.hint||''}))}))};
   showWorkoutLogger(true);
   initWorkoutForm();
   const saveBtn=document.getElementById('saveWktBtn');
@@ -3226,7 +3390,7 @@ function renderWorkoutHistoryByWeek(list){
         }
         return `<div class="wkt-ex-row">
           <div style="min-width:0;flex:1">
-            <div class="wkt-ex-name">${escHtml(name)}</div>
+            <div class="wkt-ex-name">${ex.supersetId?'<span class="ss-badge" style="margin-right:6px;font-size:9px;padding:2px 6px">SS</span>':''}${escHtml(name)}</div>
             <div class="wkt-set-chips">${chips||'<span style="font-size:11px;color:#555">No sets</span>'}</div>
           </div>
           <div style="flex-shrink:0;padding-top:2px">${delta}</div>
@@ -3493,6 +3657,7 @@ function startWorkoutFromProgramDay(programId,dayId, opts){
     programDayId: dayId,
     exercises:(day.exercises||[]).map(ex=>({
       name:ex.name,
+      supersetId:null,
       sets:Array.from({length:Math.max(1,parseInt(ex.targetSets)||3)},()=>({reps:'',weight:'',hint:ex.targetReps||'',done:false,note:''}))
     }))
   };
