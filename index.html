@@ -581,6 +581,17 @@ input[type=range]::-webkit-slider-thumb:active{transform:scale(1.2);}
 #toast.a{border-color:var(--amb);color:var(--amb);}
 
 @media(max-width:360px){.ci-row{grid-template-columns:1fr;}.met-val{font-size:26px;}.hero-ttl{font-size:42px;}}
+
+.ex-name-btn{flex:1;min-width:0;text-align:left;padding:10px 12px;background:var(--dark3);border:1.5px solid var(--bdr2);border-radius:8px;font-family:'Barlow',sans-serif;font-size:14px;font-weight:700;color:var(--wht);cursor:pointer}
+.ex-name-btn:active{border-color:var(--grn);color:var(--grn)}
+.pr-badge{display:inline-block;font-size:10px;font-weight:900;color:#000;background:var(--grn);padding:2px 7px;border-radius:20px;margin-left:6px;vertical-align:middle}
+.set-row.pr-set{border:1px solid rgba(126,224,0,.45);border-radius:10px;background:rgba(126,224,0,.08);padding:4px;margin:0 -4px 4px}
+#exDetailModal{display:none;position:fixed;inset:0;z-index:1300;background:rgba(0,0,0,.82);align-items:flex-end;justify-content:center;padding:12px}
+#exDetailModal.show{display:flex}
+#exDetailSheet{width:100%;max-width:480px;max-height:88vh;overflow-y:auto;background:var(--dark2);border:1px solid var(--bdr2);border-radius:18px 18px 12px 12px;padding:16px 16px 20px}
+.ex-hist-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #1a1a1a;font-size:12px}
+.pr-celebrate{position:fixed;left:50%;top:28%;transform:translate(-50%,-50%);z-index:1400;font-size:42px;pointer-events:none;animation:prPop .9s ease-out forwards}
+@keyframes prPop{0%{opacity:0;transform:translate(-50%,-40%) scale(.6)}25%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-70%) scale(1)}}
 </style>
 </head>
 <body>
@@ -2593,6 +2604,7 @@ function renderExCard(ex, ei, opts){
   opts=opts||{};
   const prev=lastPerfForExercise(ex.name);
   const ss=ex.supersetId;
+  const priorBest=bestSetForExercise(typeof myWorkouts==='function'?myWorkouts():[], ex.name, (wktBuilder&&wktBuilder.id)||null);
   return `
     <div class="ex-card" style="${opts.inSuperset?'margin-bottom:8px;border-color:rgba(255,214,0,.25)':''}">
       <div class="ex-hdr">
@@ -2604,23 +2616,29 @@ function renderExCard(ex, ei, opts){
             autocomplete="off" aria-label="Exercise name" aria-autocomplete="list">
           <div class="ex-suggest" id="exSuggest-${ei}" style="display:none"></div>
         </div>
+        <button type="button" class="set-done-btn" style="width:auto;padding:0 10px;font-size:12px" onclick="openExerciseDetail(${JSON.stringify(ex.name||'')},${ei})" title="Progress, PRs, demos" aria-label="Exercise info">📊</button>
         <button class="ex-del" onclick="removeExercise(${ei})" title="Remove exercise" aria-label="Remove exercise">✕</button>
       </div>
-      ${prev?`<div class="prev-perf">Last (${prev.date.slice(5)}): ${escHtml(prev.sets)}</div>`:''}
+      ${prev?`<div class="prev-perf" style="cursor:pointer" onclick="openExerciseDetail(${JSON.stringify(ex.name||'')},${ei})">Last (${prev.date.slice(5)}): ${escHtml(prev.sets)} · tap for PRs</div>`:''}
       <div class="set-hdr-row">
         <div></div><div class="set-hdr-lbl">Reps</div><div class="set-hdr-lbl">Weight (kg)</div><div class="set-hdr-lbl">Done</div><div></div>
       </div>
-      ${(ex.sets||[]).map((s,si)=>`
+      ${(ex.sets||[]).map((s,si)=>{
+        const sc=setScore(s);
+        const isPR=!!(s.done && sc && priorBest && isBetterSet(sc, priorBest));
+        const isFirst=!!(s.done && sc && !priorBest);
+        return `
         <div class="set-block">
-          <div class="set-row${s.done?' done-set':''}">
-            <div class="set-n">${si+1}</div>
+          <div class="set-row${s.done?' done-set':''}${isPR?' pr-set':''}">
+            <div class="set-n">${isPR?'🏆':(isFirst?'🆕':(si+1))}</div>
             <input class="set-in" type="number" inputmode="numeric" placeholder="${s.hint?('target '+escAttr(s.hint)):'reps'}" value="${s.reps!==''&&s.reps!=null?s.reps:''}" oninput="updateSet(${ei},${si},'reps',this.value)" aria-label="Reps set ${si+1}">
             <input class="set-in" type="text" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*" placeholder="kg" value="${s.weight!==''&&s.weight!=null?s.weight:''}" oninput="updateSet(${ei},${si},'weight',this.value)" aria-label="Weight set ${si+1}">
             <button type="button" class="set-done-btn${s.done?' on':''}" onclick="toggleSetDone(${ei},${si})" title="${s.done?'Saved — tap to undo':'Tap ✓ to save this set'}" aria-label="Mark set done">${s.done?'✓':'○'}</button>
             <button type="button" class="set-del-btn" onclick="removeSet(${ei},${si})" title="Delete set" aria-label="Delete set">✕</button>
           </div>
           <input class="set-note-in" type="text" placeholder="Note (e.g. 5 alone, 4 assisted)" value="${escAttr(s.note||'')}" oninput="updateSet(${ei},${si},'note',this.value)" aria-label="Note set ${si+1}">
-        </div>`).join('')}
+        </div>`;
+      }).join('')}
       <button type="button" class="add-set-btn" onclick="addSet(${ei})">＋ Add set</button>
       ${opts.hideLink?'':`<div class="ex-actions">
         ${ss?`<button type="button" onclick="unlinkSuperset(${ei})">Unlink superset</button>`
@@ -2712,7 +2730,6 @@ function toggleSetDone(ei, si){
   const ex = wktBuilder.exercises[ei];
   if(!ex || !ex.sets[si]) return;
   const s = ex.sets[si];
-  // Allow untick anytime; only allow tick when reps or weight entered
   if(!s.done){
     const hasReps = s.reps!=='' && s.reps!=null && String(s.reps).trim()!=='';
     const hasWt = s.weight!=='' && s.weight!=null && String(s.weight).trim()!=='';
@@ -2722,6 +2739,18 @@ function toggleSetDone(ei, si){
     }
     s.done = true;
     try{ startRestForExercise(ex.name||''); }catch(e){}
+    // Live PR check vs history (weight first, then reps at same weight)
+    try{
+      const sc = setScore(s);
+      const prior = bestSetForExercise(typeof myWorkouts==='function'?myWorkouts():[], ex.name, (wktBuilder&&wktBuilder.id)||null);
+      const cls = classifyPR(sc, prior);
+      if(cls && cls.kind !== 'First log'){
+        const prevStr = prior ? (' (was '+prior.weight+'×'+prior.reps+')') : '';
+        celebratePR(cls.emoji+' '+cls.kind+' · '+(ex.name||'Lift')+': '+(sc.weight?sc.weight+' kg × ':'')+sc.reps+prevStr);
+      } else if(cls && cls.kind === 'First log'){
+        toast('🆕 First log for '+(ex.name||'this lift'),'g');
+      }
+    }catch(e){}
     renderExerciseBuilder();
     saveWorkoutProgress(true);
   } else {
@@ -2913,18 +2942,116 @@ function est1RM(weight, reps){
 function setScore(s){
   const wt = parseDec(s.weight);
   const r = parseInt(s.reps, 10);
-  if(isNaN(wt) || wt<=0) return null;
-  const reps = (!isNaN(r) && r>0) ? r : 1;
-  return { weight: wt, reps: reps, e1rm: est1RM(wt, reps) };
+  const hasWt = !isNaN(wt) && wt>0;
+  const hasReps = !isNaN(r) && r>0;
+  if(!hasWt && !hasReps) return null;
+  const weight = hasWt ? wt : 0;
+  const reps = hasReps ? r : 1;
+  return { weight, reps, e1rm: hasWt ? est1RM(weight, reps) : reps };
 }
 function isBetterSet(a, b){
-  // a better than b?
+  // Weight PR first, then same weight more reps, then estimated strength
   if(!a) return false;
   if(!b) return true;
   if(a.weight > b.weight + 0.05) return true;
   if(Math.abs(a.weight - b.weight) <= 0.05 && a.reps > b.reps) return true;
-  if(a.e1rm > (b.e1rm||0) + 0.25 && a.weight >= b.weight - 0.05) return true;
+  if(a.weight > 0 && b.weight > 0 && a.e1rm > (b.e1rm||0) + 0.25 && a.weight >= b.weight - 0.05) return true;
   return false;
+}
+function classifyPR(setBest, prev){
+  if(!setBest) return null;
+  if(!prev) return { kind:'First log', emoji:'🆕' };
+  if(setBest.weight > prev.weight + 0.05) return { kind:'Weight PR', emoji:'🏆' };
+  if(Math.abs(setBest.weight - prev.weight) <= 0.05 && setBest.reps > prev.reps) return { kind:'Reps PR', emoji:'🔥' };
+  if(isBetterSet(setBest, prev)) return { kind:'Strength PR', emoji:'💪' };
+  return null;
+}
+function celebratePR(msg){
+  try{
+    const el=document.createElement('div');
+    el.className='pr-celebrate';
+    el.textContent='🏆';
+    document.body.appendChild(el);
+    setTimeout(()=>{ try{ el.remove(); }catch(e){} }, 950);
+  }catch(e){}
+  try{ toast(msg, 'g'); }catch(e){}
+}
+/** History for one exercise (newest first), excluding current session id */
+function exerciseHistory(exName, excludeId){
+  const key=normalizeExName(exName);
+  if(!key) return [];
+  const out=[];
+  [...(typeof myWorkouts==='function'?myWorkouts():[])]
+    .filter(w=>w && (!excludeId || w.id!==excludeId))
+    .sort((a,b)=>b.date.localeCompare(a.date)||String(b.id).localeCompare(String(a.id)))
+    .forEach(w=>{
+      (w.exercises||[]).forEach(ex=>{
+        if(normalizeExName(ex.name)!==key) return;
+        const sets=(ex.sets||[]).filter(s=>s && (s.reps!=null&&s.reps!=='' || s.weight!=null&&s.weight!==''));
+        if(!sets.length) return;
+        out.push({ date:w.date, title:w.title||'', sets, best:exerciseBest(ex), supersetId:ex.supersetId||null });
+      });
+    });
+  return out;
+}
+function openExerciseDetail(exName, ei){
+  const name=String(exName||'').trim() || (wktBuilder&&wktBuilder.exercises&&wktBuilder.exercises[ei]&&wktBuilder.exercises[ei].name) || '';
+  if(!name){ toast('Type an exercise name first','a'); return; }
+  const modal=document.getElementById('exDetailModal');
+  const sheet=document.getElementById('exDetailSheet');
+  if(!modal||!sheet) return;
+  const excludeId=(wktBuilder&&wktBuilder.id)||null;
+  const hist=exerciseHistory(name, excludeId);
+  const best=bestSetForExercise(typeof myWorkouts==='function'?myWorkouts():[], name, excludeId);
+  const demo = (typeof findDemoForExercise==='function') ? findDemoForExercise(name) : null;
+  let livePR='';
+  try{
+    if(wktBuilder&&wktBuilder.exercises&&wktBuilder.exercises[ei]){
+      const ex=wktBuilder.exercises[ei];
+      let setBest=null;
+      (ex.sets||[]).forEach(s=>{ const sc=setScore(s); if(sc&&isBetterSet(sc,setBest)) setBest=sc; });
+      const cls=classifyPR(setBest, best);
+      if(cls && cls.kind!=='First log') livePR=`<div style="margin:10px 0;padding:10px 12px;border-radius:10px;background:rgba(126,224,0,.12);border:1px solid rgba(126,224,0,.35);font-weight:800;color:var(--grn)">${cls.emoji} ${escHtml(cls.kind)} this session — ${setBest.weight?setBest.weight+' kg × ':''}${setBest.reps} reps</div>`;
+      else if(cls && cls.kind==='First log' && setBest) livePR=`<div style="margin:10px 0;padding:10px 12px;border-radius:10px;background:rgba(255,214,0,.1);border:1px solid rgba(255,214,0,.3);font-weight:700;color:var(--grn)">🆕 First logged sets for this lift</div>`;
+    }
+  }catch(e){}
+  const rows=hist.slice(0,12).map(h=>{
+    const setsStr=(h.sets||[]).map(s=>{
+      const r=s.reps!=null&&s.reps!==''?s.reps:'—';
+      const wt=s.weight!=null&&s.weight!==''?s.weight+'kg':'BW';
+      return r+'×'+wt;
+    }).join(' · ');
+    return `<div class="ex-hist-row"><div><div style="font-weight:700;color:var(--wht)">${escHtml(h.date)}</div><div style="color:var(--gry);margin-top:2px;font-family:DM Mono,monospace">${escHtml(setsStr)}</div></div>
+      <div style="text-align:right;color:var(--gry);font-size:11px">${h.best&&h.best.weight?h.best.weight+'kg × '+h.best.reps:''}</div></div>`;
+  }).join('') || '<div style="color:var(--gry);font-size:13px;padding:12px 0">No history yet — log a few sets to build your record.</div>';
+  sheet.innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
+      <div>
+        <div style="font-family:'Barlow Condensed',sans-serif;font-size:24px;font-weight:900;font-style:italic;color:var(--wht);line-height:1.1">${escHtml(name)}</div>
+        <div style="font-size:12px;color:var(--gry);margin-top:4px">Tap outside or Close when done</div>
+      </div>
+      <button type="button" class="approve-btn" style="padding:8px 12px;background:transparent" onclick="closeExerciseDetail()">Close</button>
+    </div>
+    <div style="padding:12px;border-radius:12px;background:#0a0a0a;border:1px solid #222;margin-bottom:12px">
+      <div style="font-size:10px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:.06em">All-time best (weight + reps)</div>
+      ${best?`<div style="font-size:22px;font-weight:900;color:var(--grn);margin-top:6px">🏆 ${best.weight?best.weight+' kg × ':''}${best.reps} reps</div>
+        <div style="font-size:12px;color:var(--gry);margin-top:4px">Heavier weight wins · same weight more reps wins</div>`
+        :`<div style="font-size:14px;color:var(--gry);margin-top:6px">No PR yet — first solid set becomes your baseline</div>`}
+    </div>
+    ${livePR}
+    <div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Recent progress</div>
+    ${rows}
+    <div style="margin-top:16px;padding:12px;border-radius:12px;border:1px dashed #333;background:#0a0a0a">
+      <div style="font-size:12px;font-weight:800;color:var(--wht);margin-bottom:4px">🎬 Demo / how to</div>
+      ${demo&&demo.url?`<a href="${escAttr(demo.url)}" target="_blank" rel="noopener" style="color:var(--grn);font-weight:700;font-size:13px">Open demo for ${escHtml(demo.name||name)}</a>`
+        :`<div style="font-size:12px;color:var(--gry);line-height:1.45">Coming soon — coach demos and variations will show here.</div>`}
+    </div>
+  `;
+  modal.classList.add('show');
+}
+function closeExerciseDetail(){
+  const modal=document.getElementById('exDetailModal');
+  if(modal) modal.classList.remove('show');
 }
 function bestSetForExercise(workouts, exName, excludeId){
   const key = normalizeExName(exName);
@@ -2952,19 +3079,18 @@ function detectPRs(entry, priorWorkouts){
     });
     if(!setBest) return;
     const prev = bestSetForExercise(priorWorkouts, ex.name, entry.id);
-    if(!prev || isBetterSet(setBest, prev)){
-      let kind = 'PR';
-      if(!prev) kind = 'First log';
-      else if(setBest.weight > prev.weight + 0.05) kind = 'Weight PR';
-      else if(Math.abs(setBest.weight - prev.weight) <= 0.05 && setBest.reps > prev.reps) kind = 'Reps PR';
-      else kind = 'Strength PR';
+    const cls = classifyPR(setBest, prev);
+    if(cls && cls.kind !== 'First log'){
       prs.push({
         name: (ex.name||'').trim()||'Exercise',
         weight: setBest.weight,
         reps: setBest.reps,
         prev: prev,
-        kind: kind
+        kind: cls.kind,
+        emoji: cls.emoji
       });
+    } else if(cls && cls.kind === 'First log'){
+      // Don't spam "first log" as PR celebration on finish
     }
   });
   return prs;
@@ -3132,7 +3258,7 @@ async function saveWorkout(){
     }catch(e){}
     if(offline) toast('Saved on phone · will sync · '+(finSum||celeb||'session saved'),'a');
     else if(prs.length){
-      const msg = prs.slice(0,3).map(p=>{ const prevStr = p.prev ? (' was '+p.prev.weight+'×'+p.prev.reps) : ''; return '🏆 '+(p.kind||'PR')+' '+p.name+': '+p.weight+' kg × '+p.reps+prevStr;}).join(' · ');
+      const msg = prs.slice(0,3).map(p=>{ const prevStr = p.prev ? (' was '+p.prev.weight+'×'+p.prev.reps) : ''; return (p.emoji||'🏆')+' '+(p.kind||'PR')+' '+p.name+': '+(p.weight?p.weight+' kg × ':'')+p.reps+prevStr;}).join(' · ');
       toast((finSum?(finSum+' · '):'')+(celeb?(celeb+' · '):'')+msg, 'g');
     } else {
       toast((offline?'':'Synced ✓ · ')+(finSum||celeb||(isUpdate?'Session updated':'Session finished')),'g');
@@ -6652,5 +6778,9 @@ function viewMemberPhotos(email){
 }
   
 </script>
+
+<div id="exDetailModal" onclick="if(event.target===this)closeExerciseDetail()">
+  <div id="exDetailSheet"></div>
+</div>
 </body>
 </html>
