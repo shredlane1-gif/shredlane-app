@@ -1311,7 +1311,27 @@ firebase.auth().onAuthStateChanged(async (user) => {
 function gDB(){return CACHE}
 function isAdmin(){return CU && CU.role==='admin';}
 function today(){return new Date().toISOString().slice(0,10)}
-  function findDemoForExercise(name){if(!name||!CACHE.demos)return null;const n=name.toLowerCase().trim();return Object.values(CACHE.demos).find(d=>d.name&&d.name.toLowerCase().trim()===n)||null;}
+  function findDemoForExercise(name){
+    if(!name||!CACHE.demos) return null;
+    const n=String(name).toLowerCase().trim().replace(/\s+/g,' ');
+    if(!n) return null;
+    const list=Object.values(CACHE.demos).filter(d=>d&&d.name);
+    let hit=list.find(d=>String(d.name).toLowerCase().trim().replace(/\s+/g,' ')===n);
+    if(hit) return hit;
+    // starts-with either way
+    hit=list.find(d=>{
+      const dn=String(d.name).toLowerCase().trim().replace(/\s+/g,' ');
+      return dn.startsWith(n) || n.startsWith(dn);
+    });
+    if(hit) return hit;
+    // contains
+    hit=list.find(d=>String(d.name).toLowerCase().trim().replace(/\s+/g,' ').indexOf(n)>=0 || n.indexOf(String(d.name).toLowerCase().trim().replace(/\s+/g,' '))>=0);
+    return hit||null;
+  }
+  function demoMediaUrl(d){
+    if(!d) return '';
+    return d.videoUrl || d.url || d.video || d.src || '';
+  }
 
 let _lastKnownProgramId = null;
 function onDataUpdate(){
@@ -2619,7 +2639,7 @@ function renderExCard(ex, ei, opts){
             autocomplete="off" aria-label="Exercise name" aria-autocomplete="list">
           <div class="ex-suggest" id="exSuggest-${ei}" style="display:none"></div>
         </div>
-        <button type="button" class="ex-info-btn" data-ei="${ei}" data-name="${escAttr(ex.name||'')}" onclick="openExerciseDetail(this.getAttribute('data-name'), Number(this.getAttribute('data-ei')))" title="Progress, PRs, demos" aria-label="Exercise info">📊 Info</button>
+        <button type="button" class="ex-info-btn" data-ei="${ei}" data-name="${escAttr(ex.name||'')}" onclick="openExerciseDetail(this.getAttribute('data-name'), Number(this.getAttribute('data-ei')))" title="Progress, PRs, demos" aria-label="Exercise info">${(typeof findDemoForExercise==='function' && findDemoForExercise(ex.name))?'🎬':'📊'} Info</button>
         <button class="ex-del" onclick="removeExercise(${ei})" title="Remove exercise" aria-label="Remove exercise">✕</button>
       </div>
       ${prev?`<div class="prev-perf" style="cursor:pointer" data-ei="${ei}" data-name="${escAttr(ex.name||'')}" onclick="openExerciseDetail(this.getAttribute('data-name'), Number(this.getAttribute('data-ei')))">Last (${prev.date.slice(5)}): ${escHtml(prev.sets)} · tap for PRs 📊</div>`
@@ -3013,6 +3033,7 @@ function openExerciseDetail(exName, ei){
   const hist=exerciseHistory(name, excludeId);
   const best=bestSetForExercise(typeof myWorkouts==='function'?myWorkouts():[], name, excludeId);
   const demo = (typeof findDemoForExercise==='function') ? findDemoForExercise(name) : null;
+  const demoMedia = (typeof demoMediaUrl==='function') ? demoMediaUrl(demo) : (demo && (demo.videoUrl||demo.url||'')) || '';
   let livePR='';
   try{
     if(wktBuilder&&wktBuilder.exercises&&wktBuilder.exercises[ei]){
@@ -3050,10 +3071,16 @@ function openExerciseDetail(exName, ei){
     ${livePR}
     <div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Recent progress</div>
     ${rows}
-    <div style="margin-top:16px;padding:12px;border-radius:12px;border:1px dashed #333;background:#0a0a0a">
-      <div style="font-size:12px;font-weight:800;color:var(--wht);margin-bottom:4px">🎬 Demo / how to</div>
-      ${demo&&demo.url?`<a href="${escAttr(demo.url)}" target="_blank" rel="noopener" style="color:var(--grn);font-weight:700;font-size:13px">Open demo for ${escHtml(demo.name||name)}</a>`
-        :`<div style="font-size:12px;color:var(--gry);line-height:1.45">Coming soon — coach demos and variations will show here.</div>`}
+    <div style="margin-top:16px;padding:12px;border-radius:12px;border:1px solid rgba(255,214,0,.25);background:#0a0a0a">
+      <div style="font-size:12px;font-weight:800;color:var(--wht);margin-bottom:8px">🎬 Demo${demo?(' · '+escHtml(demo.name||name)):''}${demo&&demo.group?(' · '+escHtml(demo.group)):''}</div>
+      ${demoMedia?`
+        <video controls playsinline preload="metadata" style="width:100%;max-height:280px;border-radius:12px;background:#000;border:1px solid #222"
+          src="${escAttr(demoMedia)}"></video>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <a class="approve-btn" href="${escAttr(demoMedia)}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px;text-decoration:none;font-weight:800;font-size:12px;background:var(--grn);color:#000">Open full video</a>
+        </div>
+      `:demo?`<div style="font-size:12px;color:var(--amb)">Demo “${escHtml(demo.name||'')}” found but no video URL. Re-upload in Admin.</div>`
+        :`<div style="font-size:12px;color:var(--gry);line-height:1.45">No demo matched for this name yet. Upload one in Admin → Demos using the same exercise name (e.g. “Bench Press”).</div>`}
     </div>
   `;
   modal.classList.add('show');
